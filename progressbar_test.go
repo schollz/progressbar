@@ -1393,3 +1393,58 @@ func TestRateAveragingWindow(t *testing.T) {
 		t.Errorf("windowed: expected more than %d retained samples, got %d", maxLegacyRateSamples, got)
 	}
 }
+
+func TestANSISynchronizedOutput(t *testing.T) {
+	buf := bytes.Buffer{}
+	bar := NewOptions(10,
+		OptionUseANSICodes(true),
+		OptionSetWriter(&buf),
+		OptionThrottle(0),
+		OptionSetMaxDetailRow(2),
+		OptionOnCompletion(func() { buf.WriteString("DONE") }),
+	)
+	bar.Add(1)
+	bar.AddDetail("detail")
+	Bprintf(bar, "TEXT")
+	bar.Add(1)
+	bar.Finish()
+
+	// split on the markers: odd parts are frames, even parts are outside any frame
+	out := buf.String()
+	if strings.Count(out, "\x1b[?2026h") != strings.Count(out, "\x1b[?2026l") {
+		t.Fatalf("unbalanced markers: %q", out)
+	}
+	frames := 0
+	for i, part := range strings.Split(out, "\x1b[?2026h") {
+		inner, outside, ok := strings.Cut(part, "\x1b[?2026l")
+		if i == 0 {
+			inner, outside, ok = "", part, true
+		}
+		if !ok || strings.Contains(outside, "\x1b[?2026l") || strings.Contains(inner, "\x1b[?2026h") {
+			t.Fatalf("nested or unmatched markers: %q", out)
+		}
+		if strings.Contains(inner, "DONE") {
+			t.Errorf("OnCompletion output inside a frame: %q", inner)
+		}
+		if strings.ContainsAny(outside, "\r\x1b") {
+			t.Errorf("frame output outside a frame: %q", outside)
+		}
+		if i > 0 {
+			frames++
+		}
+	}
+	if frames < 3 || !strings.Contains(out, "TEXT") || !strings.Contains(out, "DONE") {
+		t.Errorf("unexpected output: %q", out)
+	}
+}
+
+func TestNoSynchronizedOutputWithoutANSI(t *testing.T) {
+	buf := bytes.Buffer{}
+	bar := NewOptions(10, OptionSetWriter(&buf), OptionThrottle(0), OptionSetMaxDetailRow(1), OptionClearOnFinish())
+	bar.Add(1)
+	bar.AddDetail("detail")
+	bar.Finish()
+	if strings.Contains(buf.String(), "\x1b[?2026") {
+		t.Errorf("unexpected synchronized output marker: %q", buf.String())
+	}
+}

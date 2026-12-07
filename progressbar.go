@@ -786,6 +786,13 @@ func (p *ProgressBar) Add64(num int64) error {
 	return nil
 }
 
+// DEC mode 2026 (synchronized output): the terminal draws the frame in one step,
+// so cursor trails do not glitch; terminals without it ignore the sequence.
+const (
+	syncBegin = "\x1b[?2026h"
+	syncEnd   = "\x1b[?2026l"
+)
+
 // AddDetail adds a detail to the progress bar. Only used when maxDetailRow is set to a value greater than 0
 func (p *ProgressBar) AddDetail(detail string) error {
 	if p.config.maxDetailRow == 0 {
@@ -807,6 +814,10 @@ func (p *ProgressBar) AddDetail(detail string) error {
 	p.state.details = append(p.state.details, detail)
 	if len(p.state.details) > p.config.maxDetailRow {
 		p.state.details = p.state.details[1:]
+	}
+	if p.config.useANSICodes {
+		writeString(p.config, syncBegin)
+		defer writeString(p.config, syncEnd)
 	}
 	if err := p.renderDetails(); err != nil {
 		return err
@@ -980,6 +991,11 @@ func (p *ProgressBar) render() error {
 		return nil
 	}
 
+	if p.config.useANSICodes {
+		writeString(p.config, syncBegin)
+		defer writeString(p.config, syncEnd)
+	}
+
 	if !p.config.useANSICodes {
 		// first, clear the existing progress bar, if not yet finished.
 		if !p.state.finished {
@@ -1009,7 +1025,14 @@ func (p *ProgressBar) render() error {
 			writeString(p.config, fmt.Sprintf("\u001B[%dB\r\u001B[%dC", p.config.maxDetailRow, lastDetailLength))
 		}
 		if p.config.onCompletion != nil {
+			// the callback can block, and the screen stays frozen while a frame is open
+			if p.config.useANSICodes {
+				writeString(p.config, syncEnd)
+			}
 			p.config.onCompletion()
+			if p.config.useANSICodes {
+				writeString(p.config, syncBegin)
+			}
 		}
 	}
 	if p.state.finished {
