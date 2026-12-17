@@ -466,6 +466,80 @@ func TestStateBeforeStart(t *testing.T) {
 	}
 }
 
+func TestInvisibleBarTracksProgress(t *testing.T) {
+	var buf bytes.Buffer
+	completed := 0
+	bar := NewOptions(100,
+		OptionSetVisibility(false),
+		OptionSetWriter(&buf),
+		OptionOnCompletion(func() { completed++ }),
+	)
+
+	if err := bar.Add(40); err != nil {
+		t.Fatal(err)
+	}
+	s := bar.State()
+	if s.CurrentNum != 40 || s.CurrentPercent != 0.4 || s.CurrentBytes != 40 {
+		t.Errorf("invisible bar should track progress: %+v", s)
+	}
+	if !bar.IsStarted() {
+		t.Error("invisible bar should be started after Add")
+	}
+	if bar.IsFinished() {
+		t.Error("invisible bar should not be finished at 40/100")
+	}
+
+	if err := bar.Add(60); err != nil {
+		t.Fatal(err)
+	}
+	if s := bar.State(); s.CurrentNum != 100 || s.CurrentPercent != 1 {
+		t.Errorf("invisible bar should reach max: %+v", s)
+	}
+	if !bar.IsFinished() {
+		t.Error("invisible bar should be finished at max")
+	}
+	if completed != 1 {
+		t.Errorf("completion callback should run once, ran %d times", completed)
+	}
+
+	// Finish after reaching max must not run the callback again.
+	if err := bar.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if completed != 1 {
+		t.Errorf("completion callback should still have run once, ran %d times", completed)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("invisible bar should not write output, wrote %q", buf.String())
+	}
+}
+
+func TestInvisibleBarFinish(t *testing.T) {
+	var buf bytes.Buffer
+	completed := 0
+	bar := NewOptions64(-1,
+		OptionSetVisibility(false),
+		OptionSetWriter(&buf),
+		OptionOnCompletion(func() { completed++ }),
+	)
+	if err := bar.Add(10); err != nil {
+		t.Fatal(err)
+	}
+	if bar.IsFinished() {
+		t.Error("indeterminate invisible bar should not finish on Add")
+	}
+	if err := bar.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if !bar.IsFinished() || completed != 1 {
+		t.Errorf("Finish should finish an invisible bar once: finished=%v completed=%d",
+			bar.IsFinished(), completed)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("invisible bar should not write output, wrote %q", buf.String())
+	}
+}
+
 func TestStartingBytes(t *testing.T) {
 	bar := NewOptions64(100, OptionSetWidth(10), OptionSetStartingBytes(80))
 	s := bar.State()
