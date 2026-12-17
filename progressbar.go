@@ -722,9 +722,6 @@ func (p *ProgressBar) Set64(num int64) error {
 
 // Add64 will add the specified amount to the progressbar
 func (p *ProgressBar) Add64(num int64) error {
-	if p.config.invisible {
-		return nil
-	}
 	p.lock.Lock()
 	defer p.lock.Unlock()
 
@@ -776,6 +773,23 @@ func (p *ProgressBar) Add64(num int64) error {
 	p.state.lastPercent = p.state.currentPercent
 	if p.state.currentNum > p.config.max {
 		return errors.New("current number exceeds max")
+	}
+
+	if p.config.invisible {
+		// Visibility only suppresses rendering. Progress, the finished
+		// state and the completion callback must still be tracked, so
+		// State, IsFinished and the HTTP state endpoint keep working
+		// for a bar that is never drawn.
+		if p.state.startTime.IsZero() {
+			p.state.startTime = time.Now()
+		}
+		if !p.state.finished && p.state.currentNum >= p.config.max {
+			p.state.finished = true
+			if p.config.onCompletion != nil {
+				p.config.onCompletion()
+			}
+		}
+		return nil
 	}
 
 	// always update if show bytes/second or its/second
