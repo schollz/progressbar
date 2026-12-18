@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -1516,4 +1517,113 @@ func TestPredictTimeZeroRate(t *testing.T) {
 	if result != expect {
 		t.Errorf("Render mismatch\nResult: '%s'\nExpect: '%s'", result, expect)
 	}
+}
+
+func TestFormatNumber(t *testing.T) {
+	tests := []struct {
+		val      float64
+		sep      string
+		expected string
+	}{
+		{val: 0, sep: "_", expected: "0"},
+		{val: 9, sep: "_", expected: "9"},
+		{val: 99, sep: "_", expected: "99"},
+		{val: 999, sep: "_", expected: "999"},
+		{val: 1000, sep: "_", expected: "1_000"},
+		{val: 10000, sep: ",", expected: "10,000"},
+		{val: 100000, sep: ",", expected: "100,000"},
+		{val: 1048576, sep: "_", expected: "1_048_576"},
+		{val: 1048576, sep: ",", expected: "1,048,576"},
+		{val: 1048576, sep: " ", expected: "1 048 576"},
+		{val: 1048576, sep: "", expected: "1048576"},
+		{val: 1000000000, sep: ",", expected: "1,000,000,000"},
+		{val: -1234, sep: ",", expected: "-1,234"},
+		{val: -1048576, sep: "_", expected: "-1_048_576"},
+		{val: 1048576, sep: "\u2009", expected: "1\u2009048\u2009576"},
+		{val: math.Inf(1), sep: ",", expected: "+Inf"},
+		{val: math.Inf(-1), sep: ",", expected: "-Inf"},
+		{val: math.NaN(), sep: ",", expected: "NaN"},
+	}
+
+	for _, tt := range tests {
+		actual := formatNumber(tt.val, tt.sep)
+		assert.Equal(t, tt.expected, actual, "val=%v sep=%q", tt.val, tt.sep)
+	}
+}
+
+func TestFormatInt(t *testing.T) {
+	tests := []struct {
+		val      int64
+		sep      string
+		expected string
+	}{
+		{val: 0, sep: ",", expected: "0"},
+		{val: 1000, sep: "_", expected: "1_000"},
+		{val: 9007199254740993, sep: "", expected: "9007199254740993"},
+		{val: 9007199254740993, sep: ",", expected: "9,007,199,254,740,993"},
+		{val: math.MaxInt64, sep: ",", expected: "9,223,372,036,854,775,807"},
+		{val: math.MinInt64, sep: ",", expected: "-9,223,372,036,854,775,808"},
+	}
+
+	for _, tt := range tests {
+		actual := formatInt(tt.val, tt.sep)
+		assert.Equal(t, tt.expected, actual, "val=%d sep=%q", tt.val, tt.sep)
+	}
+}
+
+func TestOptionSetNumberSeparator(t *testing.T) {
+	buf := strings.Builder{}
+	bar := NewOptions(1048576,
+		OptionSetWidth(10),
+		OptionShowCount(),
+		OptionSetPredictTime(false),
+		OptionSetNumberSeparator("_"),
+		OptionSetWriter(&buf),
+	)
+	_ = bar.Add(1024)
+	assert.Contains(t, buf.String(), "1_024/1_048_576")
+
+	// large integer max (> 2^53) must not lose precision through float64 when separators are off
+	buf.Reset()
+	bar = NewOptions64(9007199254740993,
+		OptionSetWidth(10),
+		OptionShowCount(),
+		OptionSetPredictTime(false),
+		OptionSetWriter(&buf),
+	)
+	_ = bar.Add(1)
+	assert.Contains(t, buf.String(), "1/9007199254740993")
+
+	// large integer max (> 2^53) with separator enabled
+	buf.Reset()
+	bar = NewOptions64(9007199254740993,
+		OptionSetWidth(10),
+		OptionShowCount(),
+		OptionSetPredictTime(false),
+		OptionSetNumberSeparator(","),
+		OptionSetWriter(&buf),
+	)
+	_ = bar.Add(1)
+	assert.Contains(t, buf.String(), "1/9,007,199,254,740,993")
+
+	// iteration rate formatting with separator
+	buf.Reset()
+	bar = NewOptions(1000000,
+		OptionSetWidth(10),
+		OptionShowIts(),
+		OptionSetPredictTime(false),
+		OptionSetNumberSeparator(","),
+		OptionSetWriter(&buf),
+	)
+	bar.state.counterLastTenRates = []float64{1500}
+	_, err := renderProgressBar(bar.config, &bar.state)
+	assert.NoError(t, err)
+	assert.Contains(t, buf.String(), "1,500 it/s")
+}
+
+func ExampleOptionSetNumberSeparator() {
+	bar := NewOptions(1048576, OptionSetWidth(10), OptionShowCount(), OptionSetPredictTime(false), OptionSetNumberSeparator("_"))
+	bar.Add(1024)
+	// Output:
+	// 0% |          | (1_024/1_048_576)
 }
