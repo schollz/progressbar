@@ -721,7 +721,12 @@ func (p *ProgressBar) Set(num int) error {
 // Set64 will set the bar to a current number
 func (p *ProgressBar) Set64(num int64) error {
 	p.lock.Lock()
-	toAdd := num - int64(p.state.currentBytes)
+	current := p.state.currentNum
+	if p.config.ignoreLength {
+		// Indeterminate bars wrap currentNum for the spinner.
+		current = int64(p.state.currentBytes)
+	}
+	toAdd := num - current
 	p.lock.Unlock()
 	return p.Add64(toAdd)
 }

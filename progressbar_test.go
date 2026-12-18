@@ -1517,3 +1517,16 @@ func TestPredictTimeZeroRate(t *testing.T) {
 		t.Errorf("Render mismatch\nResult: '%s'\nExpect: '%s'", result, expect)
 	}
 }
+
+func TestSet64PreservesLargeCounts(t *testing.T) {
+	bar := NewOptions64(1<<54, OptionSetWriter(io.Discard))
+	const start int64 = 1<<53 + 1
+	for _, n := range []int64{start, start, start + 1, start - 1} {
+		if err := bar.Set64(n); err != nil {
+			t.Fatal(err)
+		}
+		if got := bar.State().CurrentNum; got != n {
+			t.Fatalf("after Set64(%d), got %d", n, got)
+		}
+	}
+}
