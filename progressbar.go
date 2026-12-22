@@ -847,9 +847,7 @@ func (p *ProgressBar) renderDetails() error {
 	// move the cursor up to the start of the details row
 	b.WriteString(fmt.Sprintf("\u001B[%dF", p.config.maxDetailRow+1))
 
-	writeString(p.config, b.String())
-
-	return nil
+	return writeString(p.config, b.String())
 }
 
 // Clear erases the progress bar from the current line
