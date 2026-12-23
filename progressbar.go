@@ -869,8 +869,7 @@ func (p *ProgressBar) Describe(description string) {
 	// if already finished, re-render with the new description
 	if p.state.finished && !p.config.clearOnFinish && !p.config.useANSICodes {
 		clearProgressBar(p.config, p.state)
-		io.Copy(p.config.writer, &p.config.stdBuffer)
-		renderProgressBar(p.config, &p.state)
+		p.flushAndRender()
 		return
 	}
 	p.render()
@@ -1000,11 +999,11 @@ func (p *ProgressBar) render() error {
 	// check if the progress bar is finished
 	if !p.state.finished && p.state.currentNum >= p.config.max {
 		p.state.finished = true
+		var err error
 		if !p.config.clearOnFinish {
-			io.Copy(p.config.writer, &p.config.stdBuffer)
-			renderProgressBar(p.config, &p.state)
+			_, err = p.flushAndRender()
 		}
-		if p.config.maxDetailRow > 0 {
+		if err == nil && p.config.maxDetailRow > 0 {
 			p.renderDetails()
 			// put the cursor back to the last line of the details
 			var lastDetailLength int
@@ -1017,6 +1016,9 @@ func (p *ProgressBar) render() error {
 		}
 		if p.config.onCompletion != nil {
 			p.config.onCompletion()
+		}
+		if err != nil {
+			return err
 		}
 	}
 	if p.state.finished {
@@ -1031,8 +1033,7 @@ func (p *ProgressBar) render() error {
 	}
 
 	// then, re-render the current progress bar
-	io.Copy(p.config.writer, &p.config.stdBuffer)
-	w, err := renderProgressBar(p.config, &p.state)
+	w, err := p.flushAndRender()
 	if err != nil {
 		return err
 	}
@@ -1044,6 +1045,14 @@ func (p *ProgressBar) render() error {
 	p.state.lastShown = time.Now()
 
 	return nil
+}
+
+// flushAndRender writes pending Bprint messages before drawing the bar.
+func (p *ProgressBar) flushAndRender() (int, error) {
+	if _, err := p.config.stdBuffer.WriteTo(p.config.writer); err != nil {
+		return 0, err
+	}
+	return renderProgressBar(p.config, &p.state)
 }
 
 // lengthUnknown sets the progress bar to ignore the length
