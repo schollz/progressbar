@@ -54,7 +54,8 @@ type state struct {
 	counterNumSinceLast int64
 	counterLastTenRates []float64
 	counterRateTimes    []time.Time
-	spinnerIdx          int // the index of spinner
+	spinnerIdx          int   // the index of spinner
+	spinnerProgress     int64 // total work while currentNum wraps at the spinner width
 
 	maxLineWidth  int
 	currentBytes  float64
@@ -749,7 +750,8 @@ func (p *ProgressBar) Add64(num int64) error {
 
 	if p.state.currentNum < p.config.max {
 		if p.config.ignoreLength {
-			p.state.currentNum = (p.state.currentNum + num) % p.config.max
+			p.state.spinnerProgress += num
+			p.state.currentNum = p.state.spinnerProgress % p.config.max
 		} else {
 			p.state.currentNum += num
 		}
@@ -1048,12 +1050,22 @@ func (p *ProgressBar) render() error {
 
 // lengthUnknown sets the progress bar to ignore the length
 func (p *ProgressBar) lengthUnknown() {
+	if !p.config.ignoreLength {
+		p.state.spinnerProgress = p.state.currentNum
+	}
 	p.config.ignoreLength = true
 	p.config.max = int64(p.config.width)
+	if p.config.max > 0 {
+		p.state.currentNum %= p.config.max
+	}
 }
 
 // lengthKnown sets the progress bar to do not ignore the length
 func (p *ProgressBar) lengthKnown(max int64) {
+	if p.config.ignoreLength {
+		p.state.currentNum = p.state.spinnerProgress
+		p.state.lastPercent = 0 // redraw even if the spinner had the same percentage
+	}
 	p.config.ignoreLength = false
 	p.config.max = max
 }

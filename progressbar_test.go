@@ -454,6 +454,45 @@ func TestGetMaxUnknownLength(t *testing.T) {
 	}
 }
 
+func TestChangeMaxFromSpinner(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int
+		done  int
+	}{
+		{"past width", 40, 45},
+		{"exact width", 40, 40},
+		{"multiple wraps", 20, 75},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bar := NewOptions(-1, OptionSetWidth(tc.width), OptionSetWriter(io.Discard),
+				OptionSetSpinnerChangeInterval(0))
+			assert.NoError(t, bar.Add(tc.done))
+			bar.ChangeMax(100)
+
+			s := bar.State()
+			assert.Equal(t, int64(tc.done), s.CurrentNum)
+			assert.Equal(t, float64(tc.done)/100, s.CurrentPercent)
+			assert.Contains(t, bar.String(), fmt.Sprintf("%d%%", tc.done))
+		})
+	}
+}
+
+func TestChangeMaxFromSpinnerCompletion(t *testing.T) {
+	calls := 0
+	bar := NewOptions(-1, OptionSetWidth(40), OptionSetWriter(io.Discard),
+		OptionSetSpinnerChangeInterval(0), OptionOnCompletion(func() { calls++ }))
+	assert.NoError(t, bar.Add(45))
+	bar.ChangeMax64(100)
+	assert.False(t, bar.IsFinished())
+	assert.Equal(t, 0, calls)
+
+	assert.NoError(t, bar.Add(55))
+	assert.True(t, bar.IsFinished())
+	assert.Equal(t, 1, calls)
+	assert.Contains(t, bar.String(), "100%")
+}
+
 func TestStateBeforeStart(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
