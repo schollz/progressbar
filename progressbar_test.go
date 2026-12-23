@@ -309,6 +309,38 @@ func TestSpinnerTypeAndCustom(t *testing.T) {
 	}
 }
 
+type failingWriter struct {
+	writes int
+}
+
+func (w *failingWriter) Write(p []byte) (int, error) {
+	w.writes++
+	return 0, io.ErrClosedPipe
+}
+
+func TestFinishReturnsWriteError(t *testing.T) {
+	completions := 0
+	bar := NewOptions(10,
+		OptionSetWriter(&failingWriter{}),
+		OptionOnCompletion(func() { completions++ }),
+	)
+
+	assert.ErrorIs(t, bar.Finish(), io.ErrClosedPipe)
+	assert.True(t, bar.IsFinished())
+	assert.NoError(t, bar.Finish())
+	assert.Equal(t, 1, completions)
+}
+
+func TestAddReturnsBufferedWriteError(t *testing.T) {
+	writer := &failingWriter{}
+	bar := NewOptions(10, OptionSetWriter(writer))
+	_, err := Bprintln(bar, "pending message")
+	assert.NoError(t, err)
+
+	assert.ErrorIs(t, bar.Add(1), io.ErrClosedPipe)
+	assert.Equal(t, 1, writer.writes, "the bar should not render after the buffered write failed")
+}
+
 func Test_IsFinished(t *testing.T) {
 	isCalled := false
 	bar := NewOptions(72, OptionOnCompletion(func() {
