@@ -701,8 +701,11 @@ func (p *ProgressBar) Exit() error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 
+	if p.state.exit {
+		return nil
+	}
 	p.state.exit = true
-	if p.config.onCompletion != nil {
+	if !p.state.finished && p.config.onCompletion != nil {
 		p.config.onCompletion()
 	}
 	return nil

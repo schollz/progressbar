@@ -309,6 +309,29 @@ func TestSpinnerTypeAndCustom(t *testing.T) {
 	}
 }
 
+func TestExitCallsCompletionOnce(t *testing.T) {
+	calls := 0
+	bar := NewOptions(1, OptionSetWriter(io.Discard), OptionOnCompletion(func() { calls++ }))
+	if err := bar.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if err := bar.Exit(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("Finish followed by Exit called completion %d times", calls)
+	}
+	bar.Reset()
+	for i := 0; i < 2; i++ {
+		if err := bar.Exit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("expected one callback per run, got %d", calls)
+	}
+}
+
 func Test_IsFinished(t *testing.T) {
 	isCalled := false
 	bar := NewOptions(72, OptionOnCompletion(func() {
