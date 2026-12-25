@@ -1067,8 +1067,9 @@ func (p *ProgressBar) State() State {
 	s.Max = p.config.max
 	if p.config.ignoreLength {
 		s.Max = -1
+	} else if p.config.max > 0 {
+		s.CurrentPercent = float64(p.state.currentNum) / float64(p.config.max)
 	}
-	s.CurrentPercent = float64(p.state.currentNum) / float64(p.config.max)
 	s.CurrentBytes = p.state.currentBytes
 	if p.IsStarted() {
 		s.SecondsSince = time.Since(p.state.startTime).Seconds()
@@ -1076,11 +1077,14 @@ func (p *ProgressBar) State() State {
 		s.SecondsSince = 0
 	}
 
-	if p.state.currentNum > 0 {
+	if !p.config.ignoreLength && p.state.currentNum > 0 && p.config.max > 0 {
 		s.SecondsLeft = s.SecondsSince / float64(p.state.currentNum) * (float64(p.config.max) - float64(p.state.currentNum))
+		if s.SecondsLeft < 0 {
+			s.SecondsLeft = 0
+		}
 	}
 	if s.SecondsSince > 0 {
-		s.KBsPerSecond = (float64(p.state.currentBytes) - p.state.startingBytes) / 1024.0 / s.SecondsSince
+		s.KBsPerSecond = math.Max(0, (float64(p.state.currentBytes)-p.state.startingBytes)/1024.0/s.SecondsSince)
 	}
 	s.Description = p.config.description
 	return s

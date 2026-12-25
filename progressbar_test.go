@@ -735,8 +735,8 @@ func TestSpinnerState(t *testing.T) {
 	if state.CurrentBytes != 10.0 {
 		t.Errorf("Number of bytes mismatched gotBytes %f wantBytes %f", state.CurrentBytes, 10.0)
 	}
-	if state.CurrentPercent != 0.1 {
-		t.Errorf("Percent of bar mismatched got %f want %f", state.CurrentPercent, 0.1)
+	if state.CurrentPercent != 0 {
+		t.Errorf("Percent of bar mismatched got %f want %f", state.CurrentPercent, 0.0)
 	}
 
 	kbPerSec := fmt.Sprintf("%2.2f", state.KBsPerSecond)
