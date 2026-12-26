@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/chengxilo/virtualterm"
@@ -1178,6 +1179,28 @@ func TestProgressBar_StartWithoutRender(t *testing.T) {
 	if result != expect {
 		t.Errorf("Render miss-match\nResult: '%s'\nExpect: '%s'\n%+v", result, expect, bar)
 	}
+}
+
+func TestSpinnerStopsOnExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var buf bytes.Buffer
+		bar := NewOptions(-1, OptionSetWriter(&buf), OptionSetSpinnerChangeInterval(time.Second))
+		assert.NoError(t, bar.Add(1))
+		assert.NoError(t, bar.Exit())
+		afterExit := buf.Len()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		assert.Equal(t, afterExit, buf.Len(), "spinner wrote after Exit")
+		assert.False(t, bar.IsFinished())
+		assert.Equal(t, int64(1), bar.State().CurrentNum)
+
+		bar.Reset()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.Greater(t, buf.Len(), afterExit, "spinner did not restart after Reset")
+		assert.NoError(t, bar.Finish())
+		time.Sleep(time.Second)
+	})
 }
 
 func TestOptionSetSpinnerChangeInterval(t *testing.T) {
