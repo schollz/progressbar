@@ -23,9 +23,10 @@ import (
 // ProgressBar is a thread-safe, simple
 // progress bar
 type ProgressBar struct {
-	state  state
-	config config
-	lock   sync.Mutex
+	state          state
+	config         config
+	lock           sync.Mutex
+	spinnerRunning bool
 }
 
 // State is the basic properties of the bar
@@ -504,26 +505,33 @@ func NewOptions64(max int64, options ...Option) *ProgressBar {
 		b.RenderBlank()
 	}
 
-	// if the render time interval attribute is set
-	if b.config.spinnerChangeInterval != 0 && !b.config.invisible && b.config.ignoreLength {
-		go func() {
-			ticker := time.NewTicker(b.config.spinnerChangeInterval)
-			defer ticker.Stop()
-
-			for range ticker.C {
-				if b.IsFinished() {
-					return
-				}
-				if b.IsStarted() {
-					b.lock.Lock()
-					b.render()
-					b.lock.Unlock()
-				}
-			}
-		}()
-	}
-
+	b.startSpinner()
 	return &b
+}
+
+// startSpinner is called during construction or with p.lock held.
+// A Reset before the next tick can reuse the existing goroutine.
+func (p *ProgressBar) startSpinner() {
+	if p.spinnerRunning || !p.config.ignoreLength || p.config.invisible || p.config.spinnerChangeInterval == 0 {
+		return
+	}
+	p.spinnerRunning = true
+	go func() {
+		ticker := time.NewTicker(p.config.spinnerChangeInterval)
+		defer ticker.Stop()
+		for range ticker.C {
+			p.lock.Lock()
+			if p.state.finished || p.state.exit {
+				p.spinnerRunning = false
+				p.lock.Unlock()
+				return
+			}
+			if p.IsStarted() {
+				p.render()
+			}
+			p.lock.Unlock()
+		}
+	}()
 }
 
 func getBasicState() state {
@@ -683,6 +691,7 @@ func (p *ProgressBar) Reset() {
 	defer p.lock.Unlock()
 
 	p.state = getBasicState()
+	p.startSpinner()
 }
 
 // Finish will fill the bar to full
