@@ -1238,6 +1238,32 @@ func fitProgressBarWidth(c config, s *state, barStart, barEnd, stats, leftBrac, 
 	return fitWidth
 }
 
+// compactProgress keeps whole fields when even a zero-length bar wraps.
+// Cutting a rendered line by byte or rune can split a grapheme or a color code.
+func compactProgress(c config, percent, columns int, stats string) string {
+	progress := fmt.Sprintf("%d%%", percent)
+	remaining := columns - len(progress)
+	if remaining < 0 {
+		return "\r"
+	}
+
+	description := ""
+	if width := getStringWidth(c, c.description) + 1; c.description != "" && width <= remaining {
+		description = c.description
+		remaining -= width
+	}
+	if stats != "" && getStringWidth(c, stats)+1 <= remaining {
+		progress += " " + stats
+	}
+	if description == "" {
+		return "\r" + progress
+	}
+	if c.showDescriptionAtLineEnd {
+		return "\r" + progress + " " + description
+	}
+	return "\r" + description + " " + progress
+}
+
 func renderProgressBar(c config, s *state) (int, error) {
 	var sb strings.Builder
 
@@ -1345,6 +1371,9 @@ func renderProgressBar(c config, s *state) (int, error) {
 		leftBrac = (time.Duration(time.Since(s.startTime).Seconds()) * time.Second).String()
 	}
 
+	// Only compact for an actual measurement on this render. A failed
+	// query (e.g. redirected output) must not reuse a previous width.
+	s.knownTermWidth = 0
 	if c.fullWidth && !c.ignoreLength {
 		width, err := termWidth(c.writer)
 		if err != nil {
@@ -1366,7 +1395,7 @@ func renderProgressBar(c config, s *state) (int, error) {
 			amend += 1 // another space
 		}
 
-		c.width = width - getStringWidth(c, c.description) - 10 - amend - sb.Len() - len(leftBrac) - len(rightBrac)
+		c.width = max(0, width-getStringWidth(c, c.description)-10-amend-sb.Len()-len(leftBrac)-len(rightBrac))
 		s.currentSaucerSize = int(float64(s.currentPercent) / 100.0 * float64(c.width))
 	}
 	if (s.currentSaucerSize > 0 || s.currentPercent > 0) && c.theme.BarStartFilled != "" {
@@ -1458,12 +1487,21 @@ func renderProgressBar(c config, s *state) (int, error) {
 					sb.String())
 			}
 		}
-	} else if rightBrac == "" {
-		bar := barStart + saucer + saucerHead + strings.Repeat(c.theme.SaucerPadding, repeatAmount) + barEnd
-		str = renderDeterminateProgressBar(c, s, bar, sb.String(), leftBrac, rightBrac)
 	} else {
 		bar := barStart + saucer + saucerHead + strings.Repeat(c.theme.SaucerPadding, repeatAmount) + barEnd
 		str = renderDeterminateProgressBar(c, s, bar, sb.String(), leftBrac, rightBrac)
+	}
+
+	// Measure before appending the ANSI line-clear sequence. Full-width
+	// bars leave the last column free to avoid triggering auto-wrap.
+	width := getStringWidth(c, str)
+	limit := s.knownTermWidth
+	if c.fullWidth {
+		limit--
+	}
+	if s.knownTermWidth > 0 && width > limit {
+		str = compactProgress(c, s.currentPercent, limit, sb.String())
+		width = getStringWidth(c, str)
 	}
 
 	if c.colorCodes {
@@ -1482,7 +1520,7 @@ func renderProgressBar(c config, s *state) (int, error) {
 
 	s.rendered = str
 
-	return getStringWidth(c, str), writeString(c, str)
+	return width, writeString(c, str)
 }
 
 func clearProgressBar(c config, s state) error {
