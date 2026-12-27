@@ -1082,6 +1082,87 @@ func TestOptionFullWidth(t *testing.T) {
 	}
 }
 
+// Even with the bar itself reduced to zero cells, the description, byte
+// counts and ETA of a download can still wrap onto another terminal line.
+func TestNarrowDownload(t *testing.T) {
+	oldTermWidth := termWidth
+	cols := 60
+	termWidth = func(io.Writer) (int, error) { return cols, nil }
+	t.Cleanup(func() { termWidth = oldTermWidth })
+
+	const description = "正在下载模板压缩包 (.zip)"
+	var output strings.Builder
+	bar := NewOptions(492000, OptionSetWriter(&output), OptionFullWidth(),
+		OptionSetDescription(description), OptionShowBytes(true), OptionShowTotalBytes(true), OptionShowCount())
+	bar.state.counterLastTenRates = []float64{384}
+
+	check := func(n int, want string) {
+		t.Helper()
+		output.Reset()
+		assert.NoError(t, bar.Set(n))
+		assert.Contains(t, bar.String(), want)
+		assert.True(t, strings.HasSuffix(output.String(), bar.String()))
+		for _, line := range strings.Split(output.String(), "\r") {
+			assert.Less(t, getStringWidth(bar.config, line), cols, "%q", line)
+		}
+	}
+
+	check(30, "0%")
+	assert.Contains(t, bar.String(), description)
+	assert.Contains(t, bar.String(), "492 kB")
+	cols = 100
+	check(246000, "50%")
+	assert.Contains(t, bar.String(), description)
+	assert.Contains(t, bar.String(), "█")
+}
+
+func TestCompactProgressDoesNotSplitFields(t *testing.T) {
+	oldTermWidth := termWidth
+	t.Cleanup(func() { termWidth = oldTermWidth })
+
+	for _, tt := range []struct {
+		name    string
+		cols    int
+		options []Option
+		want    string
+	}{
+		{"fixed width", 10, []Option{OptionSetWidth(20)}, "下载 50%"},
+		{"description at end", 10, []Option{OptionFullWidth(), OptionShowDescriptionAtLineEnd()}, "50% 下载"},
+		{"no room for description", 6, []Option{OptionFullWidth()}, "50%"},
+		{"stats only", 15, []Option{OptionFullWidth(), OptionSetDescription(strings.Repeat("文", 10)), OptionShowCount()}, "50% (50/100)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			termWidth = func(io.Writer) (int, error) { return tt.cols, nil }
+			var output strings.Builder
+			opts := []Option{OptionSetDescription("下载"), OptionSetWriter(&output)}
+			bar := NewOptions(100, append(opts, tt.options...)...)
+			assert.NoError(t, bar.Add(50))
+			assert.Equal(t, "\r"+tt.want, output.String())
+		})
+	}
+}
+
+func TestNarrowProgressColorAndRedirection(t *testing.T) {
+	oldTermWidth := termWidth
+	t.Cleanup(func() { termWidth = oldTermWidth })
+	termWidth = func(io.Writer) (int, error) { return 9, nil }
+
+	var output strings.Builder
+	bar := NewOptions(100, OptionSetWriter(&output), OptionFullWidth(),
+		OptionEnableColorCodes(true), OptionSetDescription("[cyan]下载[reset]"))
+	assert.NoError(t, bar.Add(50))
+	assert.Contains(t, bar.String(), "\x1b[")
+	assert.Equal(t, "\r下载 50%", ansiRegex.ReplaceAllString(bar.String(), ""))
+	assert.Equal(t, 8, bar.state.maxLineWidth)
+
+	// A failed width query must not apply the previous narrow limit.
+	termWidth = func(io.Writer) (int, error) { return 0, os.ErrPermission }
+	assert.NoError(t, bar.Add(10))
+	assert.Contains(t, bar.String(), "下载")
+	assert.Contains(t, bar.String(), "█")
+	assert.Contains(t, bar.String(), "60%")
+}
+
 func TestFixedWidthBarFitsTerminal(t *testing.T) {
 	oldTermWidth := termWidth
 	termWidth = func(w io.Writer) (int, error) {
