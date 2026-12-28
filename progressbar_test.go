@@ -1517,3 +1517,19 @@ func TestPredictTimeZeroRate(t *testing.T) {
 		t.Errorf("Render mismatch\nResult: '%s'\nExpect: '%s'", result, expect)
 	}
 }
+
+func TestOptionSetStartingBytesBlankState(t *testing.T) {
+	buf := strings.Builder{}
+	NewOptions(100,
+		OptionSetWriter(&buf),
+		OptionSetWidth(10),
+		OptionSetPredictTime(false),
+		OptionSetStartingBytes(50),
+		OptionSetRenderBlankState(true),
+	)
+
+	want := "  50% |█████     |  "
+	if got := strings.TrimLeft(buf.String(), "\r"); got != want {
+		t.Errorf("blank state = %q, want %q", got, want)
+	}
+}

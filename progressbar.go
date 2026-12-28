@@ -500,6 +500,11 @@ func NewOptions64(max int64, options ...Option) *ProgressBar {
 	b.config.maxHumanized, b.config.maxHumanizedSuffix = humanizeBytes(float64(b.config.max),
 		b.config.useIECUnits)
 
+	// show the position set by OptionSetStartingBytes before the first Add
+	if !b.config.ignoreLength && b.config.max > 0 {
+		b.state.currentPercent = int(float64(b.state.currentNum) / float64(b.config.max) * 100)
+	}
+
 	if b.config.renderWithBlankState {
 		b.RenderBlank()
 	}
