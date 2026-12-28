@@ -1517,3 +1517,22 @@ func TestPredictTimeZeroRate(t *testing.T) {
 		t.Errorf("Render mismatch\nResult: '%s'\nExpect: '%s'", result, expect)
 	}
 }
+
+func TestBprintWithClearOnFinish(t *testing.T) {
+	for _, useANSICodes := range []bool{false, true} {
+		buf := strings.Builder{}
+		bar := NewOptions(2,
+			OptionSetWriter(&buf),
+			OptionClearOnFinish(),
+			OptionUseANSICodes(useANSICodes),
+		)
+
+		bar.Add(1)
+		Bprintln(bar, "pending message")
+		bar.Add(1)
+
+		if !strings.Contains(buf.String(), "pending message\n") {
+			t.Errorf("useANSICodes=%v: buffered message was not written: %q", useANSICodes, buf.String())
+		}
+	}
+}
