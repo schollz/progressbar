@@ -1003,6 +1003,14 @@ func (p *ProgressBar) render() error {
 		if !p.config.clearOnFinish {
 			io.Copy(p.config.writer, &p.config.stdBuffer)
 			renderProgressBar(p.config, &p.state)
+		} else if p.config.stdBuffer.Len() > 0 {
+			// the bar is not drawn again, but buffered messages must still be written
+			if p.config.useANSICodes {
+				if err := clearProgressBar(p.config, p.state); err != nil {
+					return err
+				}
+			}
+			io.Copy(p.config.writer, &p.config.stdBuffer)
 		}
 		if p.config.maxDetailRow > 0 {
 			p.renderDetails()
