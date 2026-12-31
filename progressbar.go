@@ -1431,7 +1431,7 @@ func renderProgressBar(c config, s *state) (int, error) {
 		if c.spinnerColorCode != "" && c.colorCodes {
 			spinner = "[" + c.spinnerColorCode + "]" + spinner + "[reset]"
 		}
-		if c.elapsedTime {
+		if c.elapsedTime || (s.finished && c.showElapsedTimeOnFinish) {
 			if c.showDescriptionAtLineEnd {
 				str = fmt.Sprintf("\r%s %s [%s] %s ",
 					spinner,

@@ -716,6 +716,66 @@ func TestShowElapsedTimeOnFinish(t *testing.T) {
 	}
 }
 
+func TestSpinnerElapsedTimeOnFinish(t *testing.T) {
+	cases := []struct {
+		name       string
+		elapsed    bool
+		finishOnly bool
+	}{
+		{name: "disabled"},
+		{name: "finish only", finishOnly: true},
+		{name: "always", elapsed: true},
+		{name: "both options", elapsed: true, finishOnly: true},
+	}
+	for _, tc := range cases {
+		for _, atEnd := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/descriptionAtEnd=%t", tc.name, atEnd), func(t *testing.T) {
+				opts := []Option{
+					OptionSetWriter(io.Discard),
+					OptionSetDescription("fetching"),
+					OptionSetElapsedTime(tc.elapsed),
+					OptionSetPredictTime(false),
+					OptionSetSpinnerChangeInterval(0),
+				}
+				if tc.finishOnly {
+					opts = append(opts, OptionShowElapsedTimeOnFinish())
+				}
+				if atEnd {
+					opts = append(opts, OptionShowDescriptionAtLineEnd())
+				}
+				bar := NewOptions(-1, opts...)
+				check := func(phase string, wantElapsed bool) {
+					t.Helper()
+					output := bar.String()
+					prefix, elapsed, found := strings.Cut(output, "[")
+					if found != wantElapsed {
+						t.Errorf("%s spinner elapsed display = %t, want %t: %q", phase, found, wantElapsed, output)
+						return
+					}
+					if found {
+						duration, _, _ := strings.Cut(elapsed, "]")
+						if _, err := time.ParseDuration(duration); err != nil {
+							t.Errorf("%s spinner has invalid elapsed time: %q", phase, output)
+						}
+						if strings.Contains(prefix, "fetching") == atEnd {
+							t.Errorf("%s spinner has misplaced description: %q", phase, output)
+						}
+					}
+				}
+
+				if err := bar.Add(1); err != nil {
+					t.Fatal(err)
+				}
+				check("active", tc.elapsed)
+				if err := bar.Finish(); err != nil {
+					t.Fatal(err)
+				}
+				check("finished", tc.elapsed || tc.finishOnly)
+			})
+		}
+	}
+}
+
 func TestSpinnerState(t *testing.T) {
 	bar := NewOptions(
 		-1,
